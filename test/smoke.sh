@@ -51,8 +51,10 @@ create_user='
 boot_systemd() {
     cleanup
     docker run -d --name "$box" --privileged --cgroupns=private --tmpfs /run "$image" bash -c '
-        mkdir -p /mnt/wslg/.X11-unix /mnt/wslg/runtime-dir/pulse
-        touch /mnt/wslg/runtime-dir/wayland-0 /mnt/wslg/runtime-dir/wayland-0.lock
+        # WSL mounts the X11 socket of WSLg like this before it starts systemd.
+        mkdir -p /mnt/wslg/.X11-unix /tmp/.X11-unix
+        touch /mnt/wslg/.X11-unix/X0
+        mount --bind -o ro /mnt/wslg/.X11-unix /tmp/.X11-unix
         exec /sbin/init' > /dev/null
     # Wait for the boot to settle. "degraded" is judged by the checks below.
     timeout 120 docker exec "$box" bash -c \
@@ -60,22 +62,18 @@ boot_systemd() {
 }
 systemd_checks() {
     check "systemd finishes booting" in_box 'systemctl is-system-running | grep -E "running|degraded"'
-    echo "      failed units: $(in_box 'systemctl list-units --failed --plain --no-legend' | awk '{print $1}' | xargs)"
     for unit in systemd-networkd NetworkManager systemd-resolved; do
         check "$unit stays off" in_box "! systemctl is-active $unit.service"
     done
     check "/tmp is not replaced at boot" in_box '! mountpoint -q /tmp'
-    check "WSLg's X11 socket is linked into /tmp" \
-        in_box 'test "$(readlink /tmp/.X11-unix)" = /mnt/wslg/.X11-unix'
+    check "the X11 socket for graphical apps survives the boot" in_box 'test -e /tmp/.X11-unix/X0'
+    check "no units failed" in_box '! systemctl list-units --failed --plain --no-legend | grep .'
 }
 session_checks() {
     check "a login session starts for the new user" in_box '
         loginctl enable-linger tester
-        for _ in $(seq 30); do test -L /run/user/1000/wayland-0 && break; sleep 1; done
+        for _ in $(seq 30); do systemctl is-active -q user@1000.service && break; sleep 1; done
         systemctl is-active user@1000.service'
-    check "WSLg's Wayland and sound sockets are linked for the user" in_box '
-        test "$(readlink /run/user/1000/wayland-0)" = /mnt/wslg/runtime-dir/wayland-0 &&
-        test "$(readlink /run/user/1000/pulse)" = /mnt/wslg/runtime-dir/pulse'
 }
 finish() {
     echo
@@ -103,6 +101,8 @@ check "the user can use sudo" in_box \
 
 check "dnf can update" in_box 'dnf -y update'
 check "dnf can install a signed package" in_box 'dnf -y install tree && tree --version'
+check "the GPU driver for WSL is available" in_box \
+    'dnf -q repoquery -l mesa-dri-drivers | grep d3d12_dri.so'
 
 # A made up format, so that the test does not depend on QEMU or on the CPU.
 check "the boot script registers installed binary formats" in_box '
