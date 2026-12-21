@@ -1,0 +1,39 @@
+#!/usr/bin/bash
+# WSL runs this as root each time the distribution starts, see /etc/wsl.conf.
+
+# The image ships without a machine ID, so that no two installations share one.
+if [[ ! -s /etc/machine-id ]]; then
+    systemd-machine-id-setup
+fi
+
+# systemd-binfmt.service does the rest when systemd is turned on.
+if [[ -d /run/systemd/system ]]; then
+    exit 0
+fi
+
+# Register the binary formats that packages such as qemu-user-binfmt install.
+binfmt=/proc/sys/fs/binfmt_misc
+if [[ ! -e $binfmt/register ]]; then
+    mount -t binfmt_misc binfmt_misc "$binfmt" || exit 0
+fi
+
+shopt -s nullglob
+declare -A seen
+for dir in /etc/binfmt.d /run/binfmt.d /usr/local/lib/binfmt.d /usr/lib/binfmt.d; do
+    for file in "$dir"/*.conf; do
+        # A file in an earlier directory replaces one of the same name later on.
+        [[ -n ${seen[${file##*/}]} ]] && continue
+        seen[${file##*/}]=1
+
+        while IFS= read -r rule || [[ -n $rule ]]; do
+            [[ -z $rule || $rule == [#\;]* ]] && continue
+            # A rule looks like :name:type:offset:magic:mask:interpreter:flags
+            # and may use any character as its separator.
+            name=${rule:1}
+            name=${name%%"${rule:0:1}"*}
+            [[ -e $binfmt/$name ]] || printf '%s' "$rule" > "$binfmt/register"
+        done < "$file"
+    done
+done
+
+exit 0

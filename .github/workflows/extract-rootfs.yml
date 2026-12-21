@@ -10,64 +10,68 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
-        os: [blacksmith-4vcpu-ubuntu-2404]
+        # Blacksmith builds the published rootfs. The GitHub runner repeats the
+        # build without Blacksmith's stored layers, and is the check that
+        # branch protection on main asks for.
+        os: [blacksmith-4vcpu-ubuntu-2404, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - name: Check out
         uses: actions/checkout@v6
 
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
-
       - name: Setup Blacksmith Builder
+        if: startsWith(matrix.os, 'blacksmith-')
         uses: useblacksmith/setup-docker-builder@v1
 
-      - name: Build Docker Image
+      # --pull and --no-cache, because a stored layer would ship old packages.
+      # Exporting straight to a tar leaves out the files Docker adds to a
+      # container, such as /.dockerenv.
+      - name: Build RootFS
+        id: build
         run: |
-          docker build -f Dockerfile . -t fedora
+          arch=$(dpkg --print-architecture)
+          docker build --pull --no-cache --output type=tar,dest=rootfs.$arch.tar .
+          gzip rootfs.$arch.tar
+          ls -lh rootfs.$arch.tar.gz
+          echo "arch=$arch" >> "$GITHUB_OUTPUT"
 
-      - name: Extract RootFS
-        run: |
-          docker create --name fedora fedora echo "Fedora Linux"
-          docker export -o rootfs.$(dpkg --print-architecture).tar fedora
-          gzip rootfs.$(dpkg --print-architecture).tar
-          docker rm fedora
-
-      - name: Set Vars
-        id: vars
-        run: |
-          echo "arch=$(dpkg --print-architecture)" >> "$GITHUB_OUTPUT"
+      - name: Test RootFS
+        run: test/smoke.sh rootfs.${{ steps.build.outputs.arch }}.tar.gz
 
       - name: Upload RootFS
+        if: startsWith(matrix.os, 'blacksmith-')
         uses: actions/upload-artifact@v7
         with:
-          name: rootfs.${{ steps.vars.outputs.arch }}
+          name: rootfs.${{ steps.build.outputs.arch }}
           path: rootfs.*.tar.gz
+          if-no-files-found: error
 
   release:
     name: Release
     needs: build
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Download RootFS
-        id: download-rootfs
         uses: actions/download-artifact@v8
         with:
           path: rootfs
           pattern: rootfs.*
           merge-multiple: true
 
-      - name: List Files
-        run: ls -R ${{ steps.download-rootfs.outputs.download-path }}
-
-      - uses: "marvinpinto/action-automatic-releases@latest"
-        with:
-          repo_token: "${{ secrets.GITHUB_TOKEN }}"
-          prerelease: false
-          files: |
-            ${{ steps.download-rootfs.outputs.download-path }}/*.tar.gz
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" rootfs/*.tar.gz --verify-tag --generate-notes
