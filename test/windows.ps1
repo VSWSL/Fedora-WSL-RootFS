@@ -7,18 +7,32 @@ $env:WSL_UTF8 = 1
 $name = 'rootfs-test'
 $script:failed = $false
 
-function Test-Phase([string]$Phase, [string]$User = 'root') {
-    Write-Output "== $Phase"
-    wsl -d $name -u $User -- bash test/in-wsl.sh $Phase
-    if ($LASTEXITCODE -ne 0) { $script:failed = $true }
+# WSL can hang instead of failing, so every call gets a time limit. Returns
+# whether it finished in time with exit code 0.
+function Invoke-Wsl([int]$Seconds, [string[]]$Arguments) {
+    Write-Host "$(Get-Date -Format HH:mm:ss) wsl $Arguments"
+    $process = Start-Process wsl.exe -ArgumentList $Arguments -NoNewWindow -PassThru
+    $null = $process.Handle # without this, ExitCode stays empty
+    if (-not $process.WaitForExit($Seconds * 1000)) {
+        $process.Kill($true)
+        Write-Host "FAIL  no answer after $Seconds seconds"
+        return $false
+    }
+    return $process.ExitCode -eq 0
 }
 
-function Restart-Wsl { wsl --shutdown }
+function Test-Phase([string]$Phase, [string]$User = 'root') {
+    Write-Host "== $Phase"
+    if (-not (Invoke-Wsl 420 "-d $name -u $User -- bash test/in-wsl.sh $Phase")) { $script:failed = $true }
+}
+
+function Restart-Wsl {
+    if (-not (Invoke-Wsl 60 '--shutdown')) { throw 'WSL did not shut down' }
+}
 
 wsl --version
 $folder = Join-Path ([IO.Path]::GetTempPath()) $name
-wsl --import $name $folder $Archive --version 2
-if ($LASTEXITCODE -ne 0) { throw 'WSL could not import the rootfs' }
+if (-not (Invoke-Wsl 300 "--import $name `"$folder`" `"$Archive`" --version 2")) { throw 'WSL could not import the rootfs' }
 
 try {
     Test-Phase first
@@ -32,7 +46,7 @@ try {
     Test-Phase systemd
     Test-Phase session tester
 } finally {
-    wsl --unregister $name
+    $null = Invoke-Wsl 60 "--unregister $name"
 }
 if ($script:failed) { throw 'Some checks failed' }
-Write-Output 'All checks passed'
+Write-Host 'All checks passed'
