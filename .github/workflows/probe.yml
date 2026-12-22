@@ -1,0 +1,27 @@
+name: Windows probe
+on:
+  push:
+    branches: [claude/windows-probe]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [50912653952, 50957379922]
+        try: [1, 2]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+          name: rootfs.amd64
+      - shell: pwsh
+        run: |
+          (Get-Content test/windows.ps1 -Raw).Replace('420','150') | Set-Content test/windows.ps1
+          test/windows.ps1 rootfs.amd64.tar.gz
