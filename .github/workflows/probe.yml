@@ -12,12 +12,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        how: [plain, small, terminate]
-        try: [1, 2, 3, 4, 5, 6]
+        how: [plain]
+        try: [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18]
     steps:
       - name: CPU ${{ matrix.how }}
         shell: pwsh
         run: Write-Output "CPU $((Get-CimInstance Win32_Processor).Name) image $env:ImageVersion"
+      - shell: pwsh
+        run: |
+          (Get-CimInstance Win32_Processor).Name | Set-Content cpu.txt
+          $env:ImageVersion | Add-Content cpu.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: cpu-${{ matrix.try }}
+          path: cpu.txt
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v8
         with:
