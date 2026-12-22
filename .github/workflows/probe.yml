@@ -5,37 +5,58 @@ on:
 permissions:
   contents: read
   actions: read
+env:
+  WSL_UTF8: 1
+defaults:
+  run:
+    shell: pwsh
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 6
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
-        how: [plain]
         try: [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18]
     steps:
-      - name: CPU ${{ matrix.how }}
-        shell: pwsh
-        run: Write-Output "CPU $((Get-CimInstance Win32_Processor).Name) image $env:ImageVersion"
-      - shell: pwsh
-        run: |
-          (Get-CimInstance Win32_Processor).Name | Set-Content cpu.txt
-          $env:ImageVersion | Add-Content cpu.txt
-      - uses: actions/upload-artifact@v6
-        with:
-          name: cpu-${{ matrix.try }}
-          path: cpu.txt
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v8
         with:
           run-id: 50912653952
           github-token: ${{ github.token }}
           name: rootfs.amd64
-      - shell: pwsh
+      - id: cpu
         run: |
-          $s = Get-Content test/windows.ps1 -Raw
-          if ('${{ matrix.how }}' -eq 'small') { "[wsl2]`nprocessors=2`nmemory=4GB`nnestedVirtualization=false" | Set-Content "$env:USERPROFILE\.wslconfig" }
-          if ('${{ matrix.how }}' -eq 'terminate') { $s = $s.Replace("'--shutdown'", '"--terminate $name"') }
-          $s | Set-Content test/windows.ps1
-          test/windows.ps1 rootfs.amd64.tar.gz
+          $c = (Get-CimInstance Win32_Processor).Name -replace '[^A-Za-z0-9]+', '-'
+          "name=$c" >> $env:GITHUB_OUTPUT
+          $c > cpu.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: try-${{ matrix.try }}_${{ steps.cpu.outputs.name }}
+          path: cpu.txt
+      - name: version
+        run: wsl --version
+      - name: import
+        run: wsl --import t C:\t rootfs.amd64.tar.gz --version 2
+      - name: start
+        run: wsl -d t -u root -- true
+      - name: first
+        run: wsl -d t -u root -- bash test/in-wsl.sh first
+      - name: shutdown1
+        run: wsl --shutdown
+      - name: restarted
+        run: wsl -d t -u root -- bash test/in-wsl.sh restarted
+      - name: shutdown2
+        run: wsl --shutdown
+      - name: formats
+        run: wsl -d t -u root -- bash test/in-wsl.sh formats
+      - name: conf
+        run: wsl -d t -u root -- bash -c 'printf "[boot]\nsystemd=true\n" > /etc/wsl.conf'
+      - name: shutdown3
+        run: wsl --shutdown
+      - name: systemd
+        run: wsl -d t -u root -- bash test/in-wsl.sh systemd
+      - name: session
+        run: wsl -d t -u tester -- bash test/in-wsl.sh session
+      - name: unregister
+        run: wsl --unregister t
