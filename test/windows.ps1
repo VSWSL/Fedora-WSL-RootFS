@@ -7,20 +7,10 @@ $env:WSL_UTF8 = 1
 $name = 'rootfs-test'
 $script:failed = $false
 
-function Test-Phase([string]$Phase) {
+function Test-Phase([string]$Phase, [string]$User = 'root') {
     Write-Output "== $Phase"
-    wsl -d $name -u root -- bash test/in-wsl.sh $Phase
+    wsl -d $name -u $User -- bash test/in-wsl.sh $Phase
     if ($LASTEXITCODE -ne 0) { $script:failed = $true }
-}
-
-# Opening a shell as the user is what starts the systemd user session.
-function Test-UserSession {
-    Write-Output '== user session'
-    wsl -d $name -u tester -- bash -lc 'for _ in $(seq 30); do systemctl --user is-system-running | grep -q starting || break; sleep 1; done
-        id -un; ls -l $XDG_RUNTIME_DIR; systemctl --user is-system-running; systemctl --user list-units --failed --plain --no-legend
-        systemctl --user is-system-running | grep -qx running'
-    if ($LASTEXITCODE -eq 0) { 'ok    the user session starts without failed units' }
-    else { 'FAIL  the user session starts without failed units'; $script:failed = $true }
 }
 
 function Restart-Wsl { wsl --shutdown }
@@ -40,7 +30,7 @@ try {
     wsl -d $name -u root -- bash -c 'printf "[boot]\nsystemd=true\n" > /etc/wsl.conf'
     Restart-Wsl
     Test-Phase systemd
-    Test-UserSession
+    Test-Phase session tester
 } finally {
     wsl --unregister $name
 }
