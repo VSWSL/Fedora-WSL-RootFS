@@ -2,8 +2,8 @@
 # Tests a built rootfs as far as Linux allows: contents, user setup,
 # dnf, the boot script, and a start with systemd turned on.
 # Usage: test/smoke.sh rootfs.tar.gz
-# Needs Docker and root in the container (--privileged). Windows, WSLg and the
-# launcher app are not covered.
+# Needs Docker and root in the container (--privileged). test/windows.ps1 covers
+# what only real WSL can show.
 set -euo pipefail
 
 archive=$1
@@ -55,6 +55,10 @@ boot_systemd() {
         mkdir -p /mnt/wslg/.X11-unix /tmp/.X11-unix
         touch /mnt/wslg/.X11-unix/X0
         mount --bind -o ro /mnt/wslg/.X11-unix /tmp/.X11-unix
+        # A privileged container shares the console of the machine it runs on, so
+        # setting that up can fail there. test/windows.ps1 covers this unit.
+        mkdir -p /run/systemd/system
+        ln -s /dev/null /run/systemd/system/systemd-vconsole-setup.service
         exec /sbin/init' > /dev/null
     # Wait for the boot to settle. "degraded" is judged by the checks below.
     timeout 120 docker exec "$box" bash -c \

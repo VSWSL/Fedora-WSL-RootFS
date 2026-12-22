@@ -55,9 +55,29 @@ jobs:
           path: rootfs.*.tar.gz
           if-no-files-found: error
 
+  windows:
+    name: Test in WSL
+    needs: build
+    runs-on: windows-latest
+    # Takes one to two minutes. In about 1 of 20 runs GitHub's machine stops
+    # responding altogether. Run the failed job again when this limit ends it.
+    timeout-minutes: 12
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+
+      - name: Download RootFS
+        uses: actions/download-artifact@v8
+        with:
+          name: rootfs.amd64
+
+      - name: Test RootFS
+        shell: pwsh
+        run: test/windows.ps1 rootfs.amd64.tar.gz
+
   release:
     name: Release
-    needs: build
+    needs: [build, windows]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
