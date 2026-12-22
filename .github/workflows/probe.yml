@@ -13,7 +13,7 @@ defaults:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 5
+    timeout-minutes: 6
     strategy:
       fail-fast: false
       matrix:
@@ -25,38 +25,9 @@ jobs:
           run-id: 50912653952
           github-token: ${{ github.token }}
           name: rootfs.amd64
-      - id: cpu
-        run: |
-          $c = (Get-CimInstance Win32_Processor).Name -replace '[^A-Za-z0-9]+', '-'
-          "name=$c" >> $env:GITHUB_OUTPUT
-          $c > cpu.txt
-      - uses: actions/upload-artifact@v7
-        with:
-          name: try-${{ matrix.try }}_${{ steps.cpu.outputs.name }}
-          path: cpu.txt
-      - name: version
-        run: wsl --version
       - name: import
         run: wsl --import t C:\t rootfs.amd64.tar.gz --version 2
       - name: start
-        run: wsl -d t -u root -- true
-      - name: first
-        run: wsl -d t -u root -- bash test/in-wsl.sh first
-      - name: shutdown1
-        run: wsl --shutdown
-      - name: restarted
-        run: wsl -d t -u root -- bash test/in-wsl.sh restarted
-      - name: shutdown2
-        run: wsl --shutdown
-      - name: formats
-        run: wsl -d t -u root -- bash test/in-wsl.sh formats
-      - name: conf
-        run: wsl -d t -u root -- bash -c 'printf "[boot]\nsystemd=true\n" > /etc/wsl.conf'
-      - name: shutdown3
-        run: wsl --shutdown
-      - name: systemd
-        run: wsl -d t -u root -- bash test/in-wsl.sh systemd
-      - name: session
-        run: wsl -d t -u tester -- bash test/in-wsl.sh session
-      - name: unregister
-        run: wsl --unregister t
+        run: wsl -d t -u root -- sleep 5
+      - name: net
+        run: wsl -d t -u root -- bash test/net.sh
