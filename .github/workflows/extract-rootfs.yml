@@ -59,7 +59,9 @@ jobs:
     name: Test in WSL
     needs: build
     runs-on: windows-latest
-    timeout-minutes: 30
+    # Takes one to two minutes. In about 1 of 20 runs GitHub's machine stops
+    # responding altogether. Run the failed job again when this limit ends it.
+    timeout-minutes: 12
     steps:
       - name: Check out
         uses: actions/checkout@v6

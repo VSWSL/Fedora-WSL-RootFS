@@ -55,6 +55,10 @@ boot_systemd() {
         mkdir -p /mnt/wslg/.X11-unix /tmp/.X11-unix
         touch /mnt/wslg/.X11-unix/X0
         mount --bind -o ro /mnt/wslg/.X11-unix /tmp/.X11-unix
+        # A privileged container shares the console of the machine it runs on, so
+        # setting that up can fail there. test/windows.ps1 covers this unit.
+        mkdir -p /run/systemd/system
+        ln -s /dev/null /run/systemd/system/systemd-vconsole-setup.service
         exec /sbin/init' > /dev/null
     # Wait for the boot to settle. "degraded" is judged by the checks below.
     timeout 120 docker exec "$box" bash -c \

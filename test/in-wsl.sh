@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The part of test/windows.ps1 that runs inside WSL. "session" runs as the new
 # user, everything else as root.
-# Usage: test/in-wsl.sh first|restarted|formats|systemd|session
+# Usage: test/in-wsl.sh first|restarted|formats|enable-systemd|systemd|session
 set -uo pipefail
 failures=0
 
@@ -40,12 +40,18 @@ first)
     ;;
 restarted)
     network_checks
+    # Loading the package lists sometimes stalls on a slow mirror.
+    check "dnf can load the package lists" \
+        'for _ in 1 2 3; do timeout 90 dnf -y makecache && exit 0; done; exit 1'
     check "dnf can update and install" 'dnf -y update && dnf -y install xdpyinfo pulseaudio-utils qemu-user-static-aarch64'
     display_checks
     ;;
 formats)
     check "the boot script registered the formats of an installed package" "$(wait_for 'ls /proc/sys/fs/binfmt_misc/qemu-aarch64*')"
     network_checks
+    ;;
+enable-systemd)
+    check "systemd can be turned on in wsl.conf" 'printf "[boot]\nsystemd=true\n" > /etc/wsl.conf'
     ;;
 systemd)
     systemd_checks

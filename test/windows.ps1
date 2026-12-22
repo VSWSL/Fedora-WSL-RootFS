@@ -7,16 +7,15 @@ $env:WSL_UTF8 = 1
 $name = 'rootfs-test'
 $script:failed = $false
 
-# WSL can hang instead of failing, so every call gets a time limit. Returns
-# whether it finished in time with exit code 0.
+# WSL can hang instead of failing, so every call gets a time limit, and no
+# answer ends the test. Returns whether the exit code was 0.
 function Invoke-Wsl([int]$Seconds, [string[]]$Arguments) {
     Write-Host "$(Get-Date -Format HH:mm:ss) wsl $Arguments"
     $process = Start-Process wsl.exe -ArgumentList $Arguments -NoNewWindow -PassThru
     $null = $process.Handle # without this, ExitCode stays empty
     if (-not $process.WaitForExit($Seconds * 1000)) {
         $process.Kill($true)
-        Write-Host "FAIL  no answer after $Seconds seconds"
-        return $false
+        throw "No answer after $Seconds seconds"
     }
     return $process.ExitCode -eq 0
 }
@@ -30,7 +29,7 @@ function Restart-Wsl {
     if (-not (Invoke-Wsl 60 '--shutdown')) { throw 'WSL did not shut down' }
 }
 
-wsl --version
+$null = Invoke-Wsl 60 '--version'
 $folder = Join-Path ([IO.Path]::GetTempPath()) $name
 if (-not (Invoke-Wsl 300 "--import $name `"$folder`" `"$Archive`" --version 2")) { throw 'WSL could not import the rootfs' }
 
@@ -41,7 +40,7 @@ try {
     Restart-Wsl
     Test-Phase formats
     # The README describes this way of turning systemd on.
-    wsl -d $name -u root -- bash -c 'printf "[boot]\nsystemd=true\n" > /etc/wsl.conf'
+    Test-Phase enable-systemd
     Restart-Wsl
     Test-Phase systemd
     Test-Phase session tester
