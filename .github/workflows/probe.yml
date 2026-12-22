@@ -8,20 +8,26 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 6
     strategy:
       fail-fast: false
       matrix:
-        run: [50912653952, 50957379922]
-        try: [1, 2]
+        how: [plain, small, terminate]
+        try: [1, 2, 3, 4, 5, 6]
     steps:
+      - name: CPU ${{ matrix.how }}
+        shell: pwsh
+        run: Write-Output "CPU $((Get-CimInstance Win32_Processor).Name) image $env:ImageVersion"
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v8
         with:
-          run-id: ${{ matrix.run }}
+          run-id: 50912653952
           github-token: ${{ github.token }}
           name: rootfs.amd64
       - shell: pwsh
         run: |
-          (Get-Content test/windows.ps1 -Raw).Replace('420','150') | Set-Content test/windows.ps1
+          $s = Get-Content test/windows.ps1 -Raw
+          if ('${{ matrix.how }}' -eq 'small') { "[wsl2]`nprocessors=2`nmemory=4GB`nnestedVirtualization=false" | Set-Content "$env:USERPROFILE\.wslconfig" }
+          if ('${{ matrix.how }}' -eq 'terminate') { $s = $s.Replace("'--shutdown'", '"--terminate $name"') }
+          $s | Set-Content test/windows.ps1
           test/windows.ps1 rootfs.amd64.tar.gz
