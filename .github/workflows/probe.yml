@@ -12,22 +12,35 @@ defaults:
     shell: pwsh
 jobs:
   windows:
-    runs-on: windows-latest
-    timeout-minutes: 6
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
-        try: [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18]
+        image: [windows-2022, windows-2025]
+        try: [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30]
     steps:
-      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v8
         with:
-          run-id: 50912653952
+          run-id: 50963077099
           github-token: ${{ github.token }}
           name: rootfs.amd64
-      - name: import
-        run: wsl --import t C:\t rootfs.amd64.tar.gz --version 2
-      - name: start
-        run: wsl -d t -u root -- sleep 5
-      - name: net
-        run: wsl -d t -u root -- bash test/net.sh
+      - name: update
+        if: matrix.image == 'windows-2022'
+        run: wsl --update --web-download
+      - name: version
+        run: wsl --version
+      - name: cycles
+        run: |
+          foreach ($i in 1..6) {
+            "$(Get-Date -Format HH:mm:ss) cycle $i"
+            wsl --import t C:\t rootfs.amd64.tar.gz --version 2
+            if ($LASTEXITCODE) { throw 'import' }
+            wsl -d t -u root -- bash -c 'getent hosts github.com && uname -r'
+            if ($LASTEXITCODE) { throw 'start' }
+            wsl --shutdown
+            wsl -d t -u root -- true
+            if ($LASTEXITCODE) { throw 'restart' }
+            wsl --unregister t
+            wsl --shutdown
+          }
