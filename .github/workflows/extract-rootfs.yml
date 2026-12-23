@@ -59,10 +59,14 @@ jobs:
     name: Test in WSL
     needs: build
     runs-on: windows-latest
-    # Takes one to two minutes. In about 1 of 20 runs GitHub's machine stops
-    # responding altogether. Run the failed job again when this limit ends it.
+    # GitHub's Windows machines sometimes freeze once WSL starts, and then give no
+    # answer at all: https://github.com/actions/runner-images/issues/14938
+    # Only that gets a second attempt. A check that fails counts right away.
     timeout-minutes: 12
-    steps:
+    continue-on-error: true
+    outputs:
+      result: ${{ steps.test.outputs.result }}
+    steps: &wsl-test
       - name: Check out
         uses: actions/checkout@v6
 
@@ -72,13 +76,50 @@ jobs:
           name: rootfs.amd64
 
       - name: Test RootFS
+        id: test
         shell: pwsh
-        run: test/windows.ps1 rootfs.amd64.tar.gz
+        run: |
+          try {
+            test/windows.ps1 rootfs.amd64.tar.gz
+            'result=passed' >> $env:GITHUB_OUTPUT
+          } catch {
+            'result=failed' >> $env:GITHUB_OUTPUT
+            throw
+          }
+
+  windows-again:
+    name: Test in WSL again
+    needs: windows
+    if: ${{ !cancelled() && needs.windows.result != 'skipped' && !needs.windows.outputs.result }}
+    runs-on: windows-latest
+    timeout-minutes: 12
+    continue-on-error: true
+    outputs:
+      result: ${{ steps.test.outputs.result }}
+    steps: *wsl-test
+
+  # The answer of whichever attempt gave one.
+  windows-result:
+    name: WSL test result
+    needs: [windows, windows-again]
+    if: ${{ !cancelled() && needs.windows.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RESULT: ${{ needs.windows.outputs.result || needs.windows-again.outputs.result }}
+    steps:
+      - name: Check the result
+        run: |
+          echo "Test in WSL: ${RESULT:-no answer, twice}"
+          [ "$RESULT" = passed ]
 
   release:
     name: Release
-    needs: [build, windows]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [build, windows-result]
+    # Spelled out, because a skipped second attempt would skip this job too.
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && needs.windows-result.result == 'success'
+      && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
