@@ -1,13 +1,13 @@
 name: Extract RootFS from Docker Image
 
 on:
-  # The "Run workflow" button publishes a release. Pushing a tag does the same.
+  # To publish a release, merge its notes as .github/release-notes/<version>.md.
+  # The "Run workflow" button and pushing a tag publish one too.
   workflow_dispatch:
     inputs:
       version:
-        description: Version to publish
-        required: true
-        default: v45.0.0
+        description: Version to publish (empty for the newest release notes)
+        required: false
   push:
     branches:
       - main
@@ -21,6 +21,24 @@ permissions:
   contents: read
 
 jobs:
+  # Empty when this run has no new version to publish.
+  version:
+    name: Version to publish
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v6
+
+      - name: Find the version
+        id: version
+        env:
+          INPUT: ${{ inputs.version }}
+        run: .github/new-version.sh "$INPUT" >> "$GITHUB_OUTPUT"
+
   build:
     strategy:
       fail-fast: false
@@ -122,12 +140,11 @@ jobs:
 
   release:
     name: Release
-    needs: [build, windows-result]
+    needs: [version, build, windows-result]
     # Spelled out, because a skipped second attempt would skip this job too.
     if: >-
       ${{ !cancelled() && needs.build.result == 'success' && needs.windows-result.result == 'success'
-      && (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-      || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
+      && needs.version.outputs.version }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -146,15 +163,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          VERSION: ${{ inputs.version || github.ref_name }}
+          VERSION: ${{ needs.version.outputs.version }}
         # Notes in .github/release-notes go above the generated list of changes.
         run: |
-          if [[ ! $VERSION =~ ^v[0-9]+(\.[0-9]+)+$ ]]; then
-            echo "::error::$VERSION is not a version like v1.2.3"
-            exit 1
-          fi
           options=(--generate-notes)
           notes=.github/release-notes/$VERSION.md
           if [ -f "$notes" ]; then options+=(--notes-file "$notes"); fi
-          if [ "$GITHUB_EVENT_NAME" = push ]; then options+=(--verify-tag); else options+=(--target "$GITHUB_SHA"); fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then options+=(--verify-tag); else options+=(--target "$GITHUB_SHA"); fi
           gh release create "$VERSION" rootfs/*.tar.gz "${options[@]}"
