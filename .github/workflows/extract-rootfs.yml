@@ -1,6 +1,13 @@
 name: Extract RootFS from Docker Image
 
 on:
+  # The "Run workflow" button publishes a release. Pushing a tag does the same.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish
+        required: true
+        default: v45.0.0
   push:
     branches:
       - main
@@ -119,11 +126,15 @@ jobs:
     # Spelled out, because a skipped second attempt would skip this job too.
     if: >-
       ${{ !cancelled() && needs.build.result == 'success' && needs.windows-result.result == 'success'
-      && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+      && (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+      || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - name: Check out
+        uses: actions/checkout@v6
+
       - name: Download RootFS
         uses: actions/download-artifact@v8
         with:
@@ -135,11 +146,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        # The message of an annotated tag goes above the generated notes.
+          VERSION: ${{ inputs.version || github.ref_name }}
+        # Notes in .github/release-notes go above the generated list of changes.
         run: |
-          read -r type sha < <(gh api "repos/$GH_REPO/git/ref/tags/$GITHUB_REF_NAME" --jq '.object | "\(.type) \(.sha)"')
-          notes=
-          if [ "$type" = tag ]; then
-            notes=$(gh api "repos/$GH_REPO/git/tags/$sha" --jq .message)
+          if [[ ! $VERSION =~ ^v[0-9]+(\.[0-9]+)+$ ]]; then
+            echo "::error::$VERSION is not a version like v1.2.3"
+            exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" rootfs/*.tar.gz --verify-tag --generate-notes --notes "$notes"
+          options=(--generate-notes)
+          notes=.github/release-notes/$VERSION.md
+          if [ -f "$notes" ]; then options+=(--notes-file "$notes"); fi
+          if [ "$GITHUB_EVENT_NAME" = push ]; then options+=(--verify-tag); else options+=(--target "$GITHUB_SHA"); fi
+          gh release create "$VERSION" rootfs/*.tar.gz "${options[@]}"
