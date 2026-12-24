@@ -23,6 +23,8 @@ check() { # check "description" command...
     fi
 }
 in_box() { docker exec "$box" bash -c "$1"; }
+# For what downloads from Fedora's servers, which now and then don't answer.
+in_box_online() { in_box "$1" || { sleep 15; in_box "$1"; } || { sleep 45; in_box "$1"; }; }
 cleanup() { docker rm -f "$box" > /dev/null 2>&1 || true; }
 trap cleanup EXIT
 
@@ -103,9 +105,9 @@ check "a weak password is checked against the dictionary" in_box '
 check "the user can use sudo" in_box \
     'echo Tr0ub4dor-and-3 | su tester -c "sudo -S -k id -u" 2> /dev/null | grep -x 0'
 
-check "dnf can update" in_box 'dnf -y update'
-check "dnf can install a signed package" in_box 'dnf -y install tree && tree --version'
-check "the GPU driver for WSL is available" in_box \
+check "dnf can update" in_box_online 'dnf -y update'
+check "dnf can install a signed package" in_box_online 'dnf -y install tree && tree --version'
+check "the GPU driver for WSL is available" in_box_online \
     'dnf -q repoquery -l mesa-dri-drivers | grep d3d12_dri.so'
 
 # A made up format, so that the test does not depend on QEMU or on the CPU.
