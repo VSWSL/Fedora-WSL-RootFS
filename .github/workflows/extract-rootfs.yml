@@ -135,4 +135,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" rootfs/*.tar.gz --verify-tag --generate-notes
+        # The message of an annotated tag goes above the generated notes.
+        run: |
+          read -r type sha < <(gh api "repos/$GH_REPO/git/ref/tags/$GITHUB_REF_NAME" --jq '.object | "\(.type) \(.sha)"')
+          notes=
+          if [ "$type" = tag ]; then
+            notes=$(gh api "repos/$GH_REPO/git/tags/$sha" --jq .message)
+          fi
+          gh release create "$GITHUB_REF_NAME" rootfs/*.tar.gz --verify-tag --generate-notes --notes "$notes"
